@@ -64,10 +64,15 @@ final class ClipboardMonitor {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         if item.isImage, let data = item.imageData {
-            pasteboard.setData(data, forType: .png)
-            if let tiff = NSBitmapImageRep(data: data)?.tiffRepresentation {
-                pasteboard.setData(tiff, forType: .tiff)
+            // Publish one pasteboard item with both common image representations.
+            // Some native apps request TIFF while browsers/editors often request PNG.
+            let imageItem = NSPasteboardItem()
+            imageItem.setData(data, forType: .png)
+            if let bitmap = NSBitmapImageRep(data: data),
+               let tiff = bitmap.representation(using: .tiff, properties: [:]) {
+                imageItem.setData(tiff, forType: .tiff)
             }
+            pasteboard.writeObjects([imageItem])
         } else if let text = item.text {
             pasteboard.setString(text, forType: .string)
         }

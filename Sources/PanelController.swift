@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import ApplicationServices
 
 /// 无边框浮动面板；默认 NSPanel 无法成为 key window，必须重写 canBecomeKey
 final class Panel: NSPanel {
@@ -8,6 +9,12 @@ final class Panel: NSPanel {
 
 /// Win+V 风格的剪贴板历史面板：搜索框 + 记录列表 + 底部工具栏
 final class PanelController: NSObject {
+    private enum ContentFilter: Int {
+        case all = 0
+        case text = 1
+        case images = 2
+    }
+
     private enum Layout {
         static let panelWidth: CGFloat = 560
         static let panelHeight: CGFloat = 460
@@ -17,11 +24,15 @@ final class PanelController: NSObject {
     private let store: ClipboardStore
     private let panel: Panel
     private let searchField = NSSearchField()
+    private let filterControl = NSSegmentedControl(labels: ["全部", "文字", "图片"], trackingMode: .selectOne, target: nil, action: nil)
     private let tableView = NSTableView()
     private let emptyLabel = NSTextField(wrappingLabelWithString: "")
     private let countLabel = NSTextField(labelWithString: "")
     private var displayItems: [ClipboardItem] = []
     private var keyMonitor: Any?
+    private var targetApplication: NSRunningApplication?
+    private var contentFilter = ContentFilter.all
+    private var didOpenAccessibilitySettings = false
 
     /// 用户在面板中选中条目时回调（由 AppDelegate 写回剪贴板）
     var onCopy: ((ClipboardItem) -> Void)?
@@ -51,6 +62,8 @@ final class PanelController: NSObject {
 
     func show() {
         guard !panel.isVisible else { return }
+        let frontmost = NSWorkspace.shared.frontmostApplication
+        targetApplication = frontmost?.processIdentifier == ProcessInfo.processInfo.processIdentifier ? nil : frontmost
         searchField.stringValue = ""
         refresh()
         positionPanel()
@@ -114,6 +127,13 @@ final class PanelController: NSObject {
         searchField.delegate = self
         effect.addSubview(searchField)
 
+        filterControl.selectedSegment = ContentFilter.all.rawValue
+        filterControl.segmentStyle = .rounded
+        filterControl.controlSize = .small
+        filterControl.target = self
+        filterControl.action = #selector(filterChanged(_:))
+        effect.addSubview(filterControl)
+
         let separator = NSBox()
         separator.boxType = .separator
         effect.addSubview(separator)
@@ -149,7 +169,7 @@ final class PanelController: NSObject {
         clearButton.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
         effect.addSubview(clearButton)
 
-        let hintLabel = NSTextField(labelWithString: "↑↓ 选择 · ⏎ 复制 · ⌘⌫ 删除 · Esc 关闭")
+        let hintLabel = NSTextField(labelWithString: "↑↓ 选择 · ⏎ 粘贴 · ⌘⌫ 删除 · Esc 关闭")
         hintLabel.font = NSFont.systemFont(ofSize: 10)
         hintLabel.textColor = .tertiaryLabelColor
         effect.addSubview(hintLabel)
@@ -159,15 +179,18 @@ final class PanelController: NSObject {
         countLabel.alignment = .right
         effect.addSubview(countLabel)
 
-        for view in [searchField, separator, scroll, emptyLabel, clearButton, hintLabel, countLabel] {
+        for view in [searchField, filterControl, separator, scroll, emptyLabel, clearButton, hintLabel, countLabel] {
             view.translatesAutoresizingMaskIntoConstraints = false
         }
 
         NSLayoutConstraint.activate([
             searchField.topAnchor.constraint(equalTo: effect.topAnchor, constant: 12),
             searchField.leadingAnchor.constraint(equalTo: effect.leadingAnchor, constant: 14),
-            searchField.trailingAnchor.constraint(equalTo: effect.trailingAnchor, constant: -14),
+            searchField.trailingAnchor.constraint(equalTo: filterControl.leadingAnchor, constant: -8),
             searchField.heightAnchor.constraint(equalToConstant: 30),
+
+            filterControl.trailingAnchor.constraint(equalTo: effect.trailingAnchor, constant: -14),
+            filterControl.centerYAnchor.constraint(equalTo: searchField.centerYAnchor),
 
             separator.topAnchor.constraint(equalTo: searchField.bottomAnchor, constant: 10),
             separator.leadingAnchor.constraint(equalTo: effect.leadingAnchor, constant: 14),
@@ -278,18 +301,71 @@ final class PanelController: NSObject {
         onCopy?(item)
         store.touch(id: item.id)
         hide()
+        pasteIntoPreviousApplication()
+    }
+
+    /// Restore the app that had focus before the panel opened, then send the standard paste shortcut.
+    private func pasteIntoPreviousApplication() {
+        guard let targetApplication else { return }
+        let trusted = AXIsProcessTrustedWithOptions([
+            kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true
+        ] as CFDictionary)
+        guard trusted else {
+            // macOS never permits an app to grant Accessibility to itself. Ask through
+            // the system API, then take the user directly to the one approval screen.
+            if !didOpenAccessibilitySettings,
+               let settingsURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+                didOpenAccessibilitySettings = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                    NSWorkspace.shared.open(settingsURL)
+                }
+            }
+            targetApplication.activate(options: [])
+            return
+        }
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+            guard let self else { return }
+            targetApplication.activate(options: [])
+            self.waitForTargetActivation(targetApplication, attemptsRemaining: 20)
+            self.targetApplication = nil
+        }
+    }
+
+    private func waitForTargetActivation(_ target: NSRunningApplication, attemptsRemaining: Int) {
+        if NSWorkspace.shared.frontmostApplication?.processIdentifier == target.processIdentifier {
+            let source = CGEventSource(stateID: .hidSystemState)
+            let keyDown = CGEvent(keyboardEventSource: source, virtualKey: UInt16(kVK_ANSI_V), keyDown: true)
+            let keyUp = CGEvent(keyboardEventSource: source, virtualKey: UInt16(kVK_ANSI_V), keyDown: false)
+            keyDown?.flags = .maskCommand
+            keyUp?.flags = .maskCommand
+            keyDown?.post(tap: .cghidEventTap)
+            keyUp?.post(tap: .cghidEventTap)
+        } else if attemptsRemaining > 0 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+                self?.waitForTargetActivation(target, attemptsRemaining: attemptsRemaining - 1)
+            }
+        }
     }
 
     // MARK: - 数据刷新
 
     private func refresh() {
-        displayItems = store.displayed(searching: searchField.stringValue)
+        let allMatching = store.displayed(searching: searchField.stringValue)
+        switch contentFilter {
+        case .all:
+            displayItems = allMatching
+        case .text:
+            displayItems = allMatching.filter { !$0.isImage }
+        case .images:
+            displayItems = store.displayed(searching: "").filter(\.isImage)
+        }
         tableView.reloadData()
-        countLabel.stringValue = "\(store.count) 条记录"
+        countLabel.stringValue = "\(displayItems.count) / \(store.count) 条"
         if store.count == 0 {
             emptyLabel.stringValue = "暂无剪贴板内容\n复制文字或图片后，会自动出现在这里"
         } else if displayItems.isEmpty {
-            emptyLabel.stringValue = "没有与「\(searchField.stringValue)」匹配的结果"
+            emptyLabel.stringValue = contentFilter == .images ? "还没有图片记录" : "没有匹配的剪贴板内容"
         } else {
             emptyLabel.stringValue = ""
         }
@@ -302,6 +378,11 @@ final class PanelController: NSObject {
         let row = sender.clickedRow
         guard row >= 0, row < displayItems.count else { return }
         copyToPasteboard(displayItems[row])
+    }
+
+    @objc private func filterChanged(_ sender: NSSegmentedControl) {
+        contentFilter = ContentFilter(rawValue: sender.selectedSegment) ?? .all
+        refresh()
     }
 
     @objc private func clearAllClicked(_ sender: NSButton) {
