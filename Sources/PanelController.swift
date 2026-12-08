@@ -57,7 +57,6 @@ final class PanelController: NSObject {
         case images = 2
         case links = 3
         case files = 4
-        case favorites = 5
 
         var title: String {
             switch self {
@@ -66,7 +65,6 @@ final class PanelController: NSObject {
             case .images: return "图片"
             case .links: return "链接"
             case .files: return "文件"
-            case .favorites: return "收藏"
             }
         }
     }
@@ -469,9 +467,7 @@ final class PanelController: NSObject {
         case .links:
             displayItems = allMatching.filter(\.isLink)
         case .files:
-            displayItems = allMatching.filter(\.isFile)
-        case .favorites:
-            displayItems = allMatching.filter(\.pinned)
+            displayItems = allMatching.filter { $0.isFile && !$0.hasImagePreview }
         }
         tableView.reloadData()
         countLabel.stringValue = "\(displayItems.count) / \(store.count) 条"
@@ -579,7 +575,7 @@ extension PanelController: NSMenuDelegate {
             return
         }
         let item = displayItems[row]
-        let pin = NSMenuItem(title: item.pinned ? "取消收藏" : "添加收藏",
+        let pin = NSMenuItem(title: item.pinned ? "取消置顶" : "置顶",
                              action: #selector(pinClicked(_:)), keyEquivalent: "")
         pin.target = self
         pin.representedObject = NSUUID(uuidString: item.id.uuidString)

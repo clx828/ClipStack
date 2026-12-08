@@ -3,17 +3,17 @@
 [![macOS 13+](https://img.shields.io/badge/macOS-13%2B-111111?logo=apple)](https://github.com/clx828/ClipStack/releases/latest)
 [![Swift](https://img.shields.io/badge/Swift-AppKit-orange?logo=swift)](https://github.com/clx828/ClipStack)
 
-**ClipStack 是一款轻量原生 macOS 剪贴板管理器（clipboard manager）**，帮助你搜索和重用剪贴板历史记录。它常驻菜单栏，支持文本、链接、图片和文件引用，提供分类筛选、收藏、图片预览，以及类似 Windows Win+V 的快捷面板。应用使用 Swift 与 AppKit 构建，不捆绑 Electron、浏览器内核或第三方运行时。
+**ClipStack 是一款轻量原生 macOS 剪贴板管理器（clipboard manager）**，帮助你搜索和重用剪贴板历史记录。它常驻菜单栏，支持文本、链接、图片和文件引用，提供分类筛选、置顶、图片预览，以及类似 Windows Win+V 的快捷面板。应用使用 Swift 与 AppKit 构建，不捆绑 Electron、浏览器内核或第三方运行时。
 
 **ClipStack is a lightweight native macOS clipboard history app** for finding and reusing copied text, links, images, and file references. Built with Swift and AppKit, it avoids bundled browser runtimes and keeps the download small.
 
 ## 屏幕截图 · Screenshot
 
-![ClipStack for macOS showing searchable clipboard history, category filters, image previews, and favorite controls](docs/images/clipstack-main.png)
+![ClipStack for macOS showing searchable clipboard history, category filters, image previews, and pin controls](docs/images/clipstack-main.png)
 
 ## 轻量化与资源占用 · Lightweight footprint
 
-- **安装包：约 689 KiB**（v1.3.3 DMG，705,453 bytes）；解压后的 **ClipStack.app：约 608 KiB**。版本更新后大小可能变化。
+- **安装包：约 688 KiB**（v1.3.4 DMG，704,573 bytes）；解压后的 **ClipStack.app：约 608 KiB**。不同版本体积可能略有变化。
 - **原生低开销**：Swift + AppKit 菜单栏应用，不捆绑 Electron 或网页运行时。
 - **闲置 CPU 采样：0.0%**：用户提供的“活动监视器”截图中，ClipStack 显示 0.0% CPU、3 个线程。这是单次空闲时刻的读数，不代表所有使用场景；CPU 会随剪贴板活动变化。
 
@@ -21,9 +21,9 @@
 
 ## 功能特性 · Features
 
-- **剪贴板历史与即时搜索**：复制内容后自动记录；按文本、图片、链接、文件或收藏分类筛选。
-- **图片和文件支持**：显示图片缩略图与文件名；保留复制文件的 URL 引用。
-- **收藏常用项目**：点击记录右侧星标即可收藏；收藏项不会被清空或容量淘汰。
+- **剪贴板历史与即时搜索**：复制内容后自动记录；按文本、图片、链接或文件分类筛选。图片文件只归入“图片”，不会重复出现在“文件”。
+- **图片和文件支持**：图片及图片文件显示在“图片”分类；其他复制的文件引用显示在“文件”分类并保留原始 URL。
+- **置顶常用项目**：点击记录右侧图钉即可置顶；置顶项固定显示在列表顶部，不会被清空或容量淘汰。
 - **快捷粘贴**：按 `⌥V` 打开面板，选择记录后写回剪贴板并尝试发送 `⌘V`。
 - **本地持久化**：记录保存在 `~/Library/Application Support/ClipStack/`，重启后仍可使用。
 - **轻量原生应用**：Swift + AppKit 实现，无第三方运行时依赖。
@@ -41,9 +41,9 @@
 | 打开或关闭剪贴板面板 | `⌥V` 或点击菜单栏图标 |
 | 搜索剪贴板历史 | 打开面板后直接输入，或按 `⌘F` |
 | 粘贴一条记录 | 点击记录，或用 `↑` / `↓` 选择后按 `⏎` |
-| 收藏或取消收藏 | 点击记录右侧星标；在“收藏”分类查看 |
+| 置顶或取消置顶 | 点击记录右侧图钉，或右键记录选择置顶操作 |
 | 删除记录 | 右键记录，或选中后按 `⌘⌫` |
-| 清空未收藏历史 | 点击面板左下角“清空未置顶” |
+| 清空未置顶历史 | 点击面板左下角“清空未置顶” |
 
 ## 从源码构建 · Build from Source
 
@@ -58,7 +58,7 @@ open build/ClipStack.app
 
 ## 隐私说明 · Privacy
 
-剪贴板数据仅保存在本机应用支持目录中，不会上传到云端。历史使用本地 JSON 与图片文件保存；虽然密码管理器标记为隐藏的内容不会被记录，但普通复制的敏感文本仍可能进入历史。不要在共享设备上保留不应保存的内容；可从面板清除未收藏记录。
+剪贴板数据仅保存在本机应用支持目录中，不会上传到云端。历史使用本地 JSON 与图片文件保存；虽然密码管理器标记为隐藏的内容不会被记录，但普通复制的敏感文本仍可能进入历史。不要在共享设备上保留不应保存的内容；可从面板清除未置顶记录。
 
 ## 项目结构
 

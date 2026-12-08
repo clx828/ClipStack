@@ -8,6 +8,7 @@ final class ItemCellView: NSView {
     private let thumbView = NSImageView()
     private let textLabel = NSTextField(wrappingLabelWithString: "")
     private let pinButton = NSButton(frame: .zero)
+    private let rowDivider = NSBox()
     private var representedFingerprint: String?
     private var representedItemID: UUID?
 
@@ -40,8 +41,9 @@ final class ItemCellView: NSView {
         thumbView.translatesAutoresizingMaskIntoConstraints = false
         previewBox.addSubview(thumbView)
 
-        textLabel.maximumNumberOfLines = 2
+        textLabel.maximumNumberOfLines = 1
         textLabel.lineBreakMode = .byTruncatingTail
+        textLabel.cell?.wraps = false
         textLabel.cell?.truncatesLastVisibleLine = true
         textLabel.translatesAutoresizingMaskIntoConstraints = false
         addSubview(textLabel)
@@ -52,6 +54,10 @@ final class ItemCellView: NSView {
         pinButton.action = #selector(togglePin(_:))
         pinButton.translatesAutoresizingMaskIntoConstraints = false
         addSubview(pinButton)
+
+        rowDivider.boxType = .separator
+        rowDivider.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(rowDivider)
 
         NSLayoutConstraint.activate([
             previewBox.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
@@ -75,6 +81,10 @@ final class ItemCellView: NSView {
             pinButton.centerYAnchor.constraint(equalTo: centerYAnchor),
             pinButton.widthAnchor.constraint(equalToConstant: 28),
             pinButton.heightAnchor.constraint(equalToConstant: 28),
+
+            rowDivider.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 62),
+            rowDivider.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+            rowDivider.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
     }
 
@@ -85,13 +95,13 @@ final class ItemCellView: NSView {
     func configure(with item: ClipboardItem) {
         representedFingerprint = item.fingerprint
         representedItemID = item.id
-        let pinSymbol = item.pinned ? "star.fill" : "star"
+        let pinSymbol = item.pinned ? "pin.fill" : "pin"
         pinButton.image = NSImage(systemSymbolName: pinSymbol,
-                                  accessibilityDescription: item.pinned ? "取消收藏" : "添加收藏")?
+                                  accessibilityDescription: item.pinned ? "取消置顶" : "置顶")?
             .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 13, weight: .medium))
         pinButton.contentTintColor = item.pinned ? .controlAccentColor : .secondaryLabelColor
-        pinButton.toolTip = item.pinned ? "取消收藏" : "添加收藏"
-        pinButton.setAccessibilityLabel(item.pinned ? "取消收藏" : "添加收藏")
+        pinButton.toolTip = item.pinned ? "取消置顶" : "置顶"
+        pinButton.setAccessibilityLabel(item.pinned ? "取消置顶" : "置顶")
         previewBox.layer?.backgroundColor = NSColor.quaternaryLabelColor.cgColor
         if item.hasImagePreview {
             thumbView.image = item.thumb ?? item.imageData.flatMap(NSImage.init(data:))
@@ -183,22 +193,15 @@ final class ItemCellView: NSView {
         return thumbnail
     }
 
-    /// 文本预览：第一行正常字号，其余行小号灰字，最多两行
+    /// 文本预览固定字号；超出行宽时由 NSTextField 统一截断。
     private static func previewText(_ text: String) -> NSAttributedString {
-        let clipped = String(text.prefix(400))
-        let lines = clipped.components(separatedBy: "\n")
-        let result = NSMutableAttributedString()
-        result.append(NSAttributedString(string: lines.first ?? "", attributes: [
+        let singleLine = text
+            .replacingOccurrences(of: "\r\n", with: " ")
+            .replacingOccurrences(of: "\n", with: " ")
+            .replacingOccurrences(of: "\r", with: " ")
+        return NSAttributedString(string: singleLine, attributes: [
             .font: NSFont.systemFont(ofSize: 13, weight: .medium),
             .foregroundColor: NSColor.labelColor,
-        ]))
-        let rest = lines.dropFirst().joined(separator: "  ")
-        if !rest.isEmpty {
-            result.append(NSAttributedString(string: "\n" + rest, attributes: [
-                .font: NSFont.systemFont(ofSize: 11),
-                .foregroundColor: NSColor.secondaryLabelColor,
-            ]))
-        }
-        return result
+        ])
     }
 }
