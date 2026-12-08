@@ -1,68 +1,62 @@
-# ClipStack · macOS 剪贴板历史（Win+V 风格）
+# ClipStack — macOS Clipboard Manager & Clipboard History
 
-macOS 版的「Win+V」剪贴板历史工具：原生 Swift + AppKit 编写的菜单栏应用，无第三方依赖，内存占用小。
+[![macOS 13+](https://img.shields.io/badge/macOS-13%2B-111111?logo=apple)](https://github.com/clx828/ClipStack/releases/latest)
+[![Swift](https://img.shields.io/badge/Swift-AppKit-orange?logo=swift)](https://github.com/clx828/ClipStack)
 
-## 功能
+**ClipStack 是一款原生 macOS 剪贴板管理器（clipboard manager）**，帮助你搜索和重用剪贴板历史记录。它常驻菜单栏，支持文本、链接、图片和文件引用，提供分类筛选、收藏、图片预览，以及类似 Windows Win+V 的快捷面板。界面使用 Swift 与 AppKit 构建，无第三方运行时依赖。
 
-- **自动记录**剪贴板中的文本、链接、图片地址和复制的文件引用，重复内容自动去重并挪到最前
-- **⌥V 全局快捷键**随时唤起悬浮面板（对应 Windows 的 Win+V）
-- **搜索过滤**历史记录（输入即过滤，仅匹配文本条目）
-- **分类管理**：面板顶部可切换全部 / 文本 / 图片 / 链接 / 文件 / 收藏，便于筛选、置顶和删除
-- **收藏常用内容**：点击条目右侧星标或右键选择“添加收藏”；收藏内容可在“收藏”分类中快速筛选，且不会被清空或淘汰
-- **本地持久化**：历史自动保存到 `~/Library/Application Support/ClipStack/`（文本与文件引用存 JSON、图片存 PNG 文件），重启应用/电脑都不丢，置顶状态一并保留
-- **选择即粘贴**：点击记录或按 `⏎` 会将内容写回剪贴板，并尝试切回打开面板前的应用后发送 `⌘V`
-- 键盘操作：`↑↓` 选择、`⌘F` 搜索、`⌘⌫` 删除、`Esc` 关闭
-- 菜单栏图标提供：打开面板 / 清空未置顶记录 / 退出
-- 密码管理器标记的隐藏内容（ConcealedType）不会被记录
+**ClipStack is a lightweight macOS clipboard history app** for finding and reusing copied text, links, images, and file references. Search your clipboard, filter by type, pin favorites, and paste a selection back into the app you were using.
 
-## 构建与运行
+## 屏幕截图 · Screenshot
+
+![ClipStack for macOS showing searchable clipboard history, category filters, image previews, and favorite controls](docs/images/clipstack-main.png)
+
+## 功能特性 · Features
+
+- **剪贴板历史与即时搜索**：复制内容后自动记录；按文本、图片、链接、文件或收藏分类筛选。
+- **图片和文件支持**：显示图片缩略图与文件名；保留复制文件的 URL 引用。
+- **收藏常用项目**：点击记录右侧星标即可收藏；收藏项不会被清空或容量淘汰。
+- **快捷粘贴**：按 `⌥V` 打开面板，选择记录后写回剪贴板并尝试发送 `⌘V`。
+- **本地持久化**：记录保存在 `~/Library/Application Support/ClipStack/`，重启后仍可使用。
+- **轻量原生应用**：Swift + AppKit 实现，无第三方运行时依赖。
+
+## 下载与安装 · Download & Install
+
+下载最新 [ClipStack DMG 安装包](https://github.com/clx828/ClipStack/releases/latest)，打开磁盘映像，再将 **ClipStack.app** 拖到 **Applications** 文件夹。需要 **macOS 13 或更高版本**。
+
+自动粘贴需要 macOS **辅助功能**授权。首次使用时按系统提示，在“系统设置 → 隐私与安全性 → 辅助功能”允许 ClipStack；未授权时内容仍会复制到系统剪贴板，可手动按 `⌘V`。
+
+## 使用方法 · Usage
+
+| 操作 | 快捷键 / 方法 |
+| --- | --- |
+| 打开或关闭剪贴板面板 | `⌥V` 或点击菜单栏图标 |
+| 搜索剪贴板历史 | 打开面板后直接输入，或按 `⌘F` |
+| 粘贴一条记录 | 点击记录，或用 `↑` / `↓` 选择后按 `⏎` |
+| 收藏或取消收藏 | 点击记录右侧星标；在“收藏”分类查看 |
+| 删除记录 | 右键记录，或选中后按 `⌘⌫` |
+| 清空未收藏历史 | 点击面板左下角“清空未置顶” |
+
+## 从源码构建 · Build from Source
+
+需要 macOS 13+ 与 Xcode Command Line Tools：
 
 ```bash
 ./build.sh
 open build/ClipStack.app
 ```
 
-编译需要 macOS 13+ 和 Xcode Command Line Tools（`xcode-select --install`）。
+项目没有 Xcode 工程或第三方包管理依赖；构建脚本使用 `swiftc` 编译 `Sources/*.swift`。
 
-启动后菜单栏会出现一个剪贴板图标，按 `⌥V` 即可唤起面板。
+## 隐私说明 · Privacy
 
-## 使用说明
+剪贴板数据仅保存在本机应用支持目录中，不会上传到云端。历史使用本地 JSON 与图片文件保存；虽然密码管理器标记为隐藏的内容不会被记录，但普通复制的敏感文本仍可能进入历史。不要在共享设备上保留不应保存的内容；可从面板清除未收藏记录。
 
-| 操作 | 方式 |
-|------|------|
-| 唤起/隐藏面板 | `⌥V` 或点击菜单栏图标 |
-| 搜索 | 打开面板后直接输入 |
-| 粘贴某条内容 | 在目标应用的输入位置打开面板，单击该条，或 `↑↓` 选中后按 `⏎` |
-| 收藏 / 取消收藏 | 点击条目右侧星标，或右键该条选择“添加收藏” / “取消收藏” |
-| 删除单条 | 右键 → 删除此条，或选中后 `⌘⌫` |
-| 清空历史 | 面板左下角按钮或菜单栏菜单（置顶条目保留） |
-| 退出 | 菜单栏图标 → 退出 |
+## 项目结构
 
-## 自定义
+- `Sources/` — 剪贴板监听、存储、持久化与 AppKit 面板
+- `Resources/` — 应用图标等资源
+- `Scripts/` — 图标生成脚本
+- `build.sh` — 本地构建脚本
 
-- **快捷键**：改 `Sources/AppDelegate.swift` 中 `HotKey(keyCode:modifiers:)` 两处参数，
-  例如 `⌘⇧V` → `modifiers: UInt32(cmdKey | shiftKey)`
-- **历史容量**：`Sources/ClipboardStore.swift` 中 `maxItems`（默认 200）
-- **监听间隔**：`Sources/ClipboardMonitor.swift` 中 `0.4`
-- **面板尺寸**：`Sources/PanelController.swift` 中 `Layout.panelWidth / panelHeight`
-
-改完重新执行 `./build.sh` 即可。
-
-## 已知限制
-
-- 历史以**明文 JSON** 存储在本地（密码管理器标记的隐藏内容本来就不会被记录，但普通敏感文本请注意）
-- 图片以 PNG 形式保存原始数据，大图较多时内存占用会上升
-- 自动发送 `⌘V` 需要 macOS 辅助功能授权。首次选择时 ClipStack 会请求系统授权并打开对应设置页，请在列表中允许 ClipStack；未授权时仍会恢复目标应用并更新剪贴板，可手动 `⌘V`
-- 不记录富文本格式；文件记录保存的是文件 URL 引用，不会复制文件内容。直接图片地址会在列表中加载预览，图片数据仅保存在内存缓存中
-- 自动粘贴未授权或被目标应用拦截时，内容仍会留在剪贴板，可在目标应用手动 `⌘V`
-
-## 常驻后台
-
-系统设置 → 通用 → 登录项 → `+` 选择 `build/ClipStack.app`，即可开机自启。
-
-## 卸载
-
-```bash
-pkill -x ClipStack
-rm -rf build
-```
+**关键词 · Keywords:** macOS clipboard manager, clipboard history, clipboard app for Mac, pasteboard manager, menu bar clipboard, 剪贴板管理器, 剪贴板历史, macOS 剪贴板工具
