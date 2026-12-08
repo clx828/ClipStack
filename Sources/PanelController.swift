@@ -7,12 +7,68 @@ final class Panel: NSPanel {
     override var canBecomeKey: Bool { true }
 }
 
+private final class FilterChipButton: NSButton {
+    var isSelectedFilter = false {
+        didSet { refreshAppearance() }
+    }
+
+    init(title: String, tag: Int, target: AnyObject, action: Selector) {
+        super.init(frame: .zero)
+        self.title = title
+        self.tag = tag
+        self.target = target
+        self.action = action
+        isBordered = false
+        focusRingType = .default
+        wantsLayer = true
+        layer?.cornerRadius = 14
+        refreshAppearance()
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        refreshAppearance()
+    }
+
+    private func refreshAppearance() {
+        // Use opaque semantic colors: translucent label colors lose contrast on the
+        // panel's vibrancy background and can become nearly black-on-charcoal.
+        let foreground = isSelectedFilter ? NSColor.selectedControlTextColor : NSColor.labelColor
+        let background = isSelectedFilter ? NSColor.controlAccentColor : NSColor.controlBackgroundColor
+        layer?.backgroundColor = background.cgColor
+        layer?.borderWidth = isSelectedFilter ? 0 : 1
+        layer?.borderColor = isSelectedFilter ? NSColor.controlAccentColor.cgColor : NSColor.separatorColor.cgColor
+        attributedTitle = NSAttributedString(string: title, attributes: [
+            .font: NSFont.systemFont(ofSize: 12, weight: .semibold),
+            .foregroundColor: foreground,
+        ])
+    }
+}
+
 /// Win+V 风格的剪贴板历史面板：搜索框 + 记录列表 + 底部工具栏
 final class PanelController: NSObject {
-    private enum ContentFilter: Int {
+    private enum ContentFilter: Int, CaseIterable {
         case all = 0
         case text = 1
         case images = 2
+        case links = 3
+        case files = 4
+        case favorites = 5
+
+        var title: String {
+            switch self {
+            case .all: return "全部"
+            case .text: return "文本"
+            case .images: return "图片"
+            case .links: return "链接"
+            case .files: return "文件"
+            case .favorites: return "收藏"
+            }
+        }
     }
 
     private enum Layout {
@@ -24,13 +80,16 @@ final class PanelController: NSObject {
     private let store: ClipboardStore
     private let panel: Panel
     private let searchField = NSSearchField()
-    private let filterControl = NSSegmentedControl(labels: ["全部", "文字", "图片"], trackingMode: .selectOne, target: nil, action: nil)
+    private let filterStack = NSStackView()
+    private var filterButtons: [ContentFilter: FilterChipButton] = [:]
     private let tableView = NSTableView()
     private let emptyLabel = NSTextField(wrappingLabelWithString: "")
     private let countLabel = NSTextField(labelWithString: "")
     private var displayItems: [ClipboardItem] = []
     private var keyMonitor: Any?
     private var targetApplication: NSRunningApplication?
+    private var lastExternalApplication: NSRunningApplication?
+    private var appActivationObserver: NSObjectProtocol?
     private var contentFilter = ContentFilter.all
     private var didOpenAccessibilitySettings = false
 
@@ -45,11 +104,15 @@ final class PanelController: NSObject {
         super.init()
         configurePanel()
         installKeyMonitor()
+        rememberExternalApplications()
         store.addListener { [weak self] in self?.refresh() }
     }
 
     deinit {
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+        if let appActivationObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(appActivationObserver)
+        }
     }
 
     var isVisible: Bool { panel.isVisible }
@@ -63,7 +126,11 @@ final class PanelController: NSObject {
     func show() {
         guard !panel.isVisible else { return }
         let frontmost = NSWorkspace.shared.frontmostApplication
-        targetApplication = frontmost?.processIdentifier == ProcessInfo.processInfo.processIdentifier ? nil : frontmost
+        if let frontmost, frontmost.processIdentifier != ProcessInfo.processInfo.processIdentifier {
+            targetApplication = frontmost
+        } else {
+            targetApplication = lastExternalApplication
+        }
         searchField.stringValue = ""
         refresh()
         positionPanel()
@@ -106,33 +173,50 @@ final class PanelController: NSObject {
         panel.level = .floating
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        panel.hasShadow = true
+        panel.hasShadow = false
         panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = false
         panel.delegate = self
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
 
-        let effect = NSVisualEffectView(frame: panel.frame)
+        // Clip the vibrancy view inside a rounded host. Masking the effect view alone
+        // can leave the window's rectangular shadow/material visible on some macOS builds.
+        let roundedHost = NSView(frame: NSRect(origin: .zero, size: panel.frame.size))
+        roundedHost.wantsLayer = true
+        roundedHost.layer?.cornerRadius = 14
+        roundedHost.layer?.masksToBounds = true
+        roundedHost.layer?.backgroundColor = NSColor.clear.cgColor
+        panel.contentView = roundedHost
+
+        let effect = NSVisualEffectView(frame: roundedHost.bounds)
+        effect.autoresizingMask = NSView.AutoresizingMask([.width, .height])
         effect.material = .popover
         effect.blendingMode = .behindWindow
         effect.state = .active
         effect.wantsLayer = true
         effect.layer?.cornerRadius = 14
         effect.layer?.masksToBounds = true
-        effect.layer?.borderWidth = 1
-        effect.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.25).cgColor
-        panel.contentView = effect
+        effect.layer?.borderWidth = 0
+        roundedHost.addSubview(effect)
 
         searchField.placeholderString = "搜索剪贴板内容"
         searchField.delegate = self
         effect.addSubview(searchField)
 
-        filterControl.selectedSegment = ContentFilter.all.rawValue
-        filterControl.segmentStyle = .rounded
-        filterControl.controlSize = .small
-        filterControl.target = self
-        filterControl.action = #selector(filterChanged(_:))
-        effect.addSubview(filterControl)
+        filterStack.orientation = .horizontal
+        filterStack.alignment = .centerY
+        filterStack.distribution = .fill
+        filterStack.spacing = 8
+        for filter in ContentFilter.allCases {
+            let button = FilterChipButton(title: filter.title, tag: filter.rawValue,
+                                          target: self, action: #selector(filterChanged(_:)))
+            button.widthAnchor.constraint(equalToConstant: 56).isActive = true
+            button.heightAnchor.constraint(equalToConstant: 28).isActive = true
+            filterButtons[filter] = button
+            filterStack.addArrangedSubview(button)
+        }
+        effect.addSubview(filterStack)
+        updateFilterButtonStyles()
 
         let separator = NSBox()
         separator.boxType = .separator
@@ -179,20 +263,22 @@ final class PanelController: NSObject {
         countLabel.alignment = .right
         effect.addSubview(countLabel)
 
-        for view in [searchField, filterControl, separator, scroll, emptyLabel, clearButton, hintLabel, countLabel] {
+        for view in [searchField, filterStack, separator, scroll, emptyLabel, clearButton, hintLabel, countLabel] {
             view.translatesAutoresizingMaskIntoConstraints = false
         }
 
         NSLayoutConstraint.activate([
             searchField.topAnchor.constraint(equalTo: effect.topAnchor, constant: 12),
             searchField.leadingAnchor.constraint(equalTo: effect.leadingAnchor, constant: 14),
-            searchField.trailingAnchor.constraint(equalTo: filterControl.leadingAnchor, constant: -8),
+            searchField.trailingAnchor.constraint(equalTo: effect.trailingAnchor, constant: -14),
             searchField.heightAnchor.constraint(equalToConstant: 30),
 
-            filterControl.trailingAnchor.constraint(equalTo: effect.trailingAnchor, constant: -14),
-            filterControl.centerYAnchor.constraint(equalTo: searchField.centerYAnchor),
+            filterStack.topAnchor.constraint(equalTo: searchField.bottomAnchor, constant: 8),
+            filterStack.leadingAnchor.constraint(equalTo: effect.leadingAnchor, constant: 14),
+            filterStack.trailingAnchor.constraint(lessThanOrEqualTo: effect.trailingAnchor, constant: -14),
+            filterStack.heightAnchor.constraint(equalToConstant: 30),
 
-            separator.topAnchor.constraint(equalTo: searchField.bottomAnchor, constant: 10),
+            separator.topAnchor.constraint(equalTo: filterStack.bottomAnchor, constant: 8),
             separator.leadingAnchor.constraint(equalTo: effect.leadingAnchor, constant: 14),
             separator.trailingAnchor.constraint(equalTo: effect.trailingAnchor, constant: -14),
 
@@ -230,6 +316,23 @@ final class PanelController: NSObject {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, self.panel.isVisible, self.panel.isKeyWindow else { return event }
             return self.handleKeyDown(event)
+        }
+    }
+
+    private func rememberExternalApplications() {
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        if let frontmost = NSWorkspace.shared.frontmostApplication,
+           frontmost.processIdentifier != ownPID {
+            lastExternalApplication = frontmost
+        }
+        appActivationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            guard let application = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                  application.processIdentifier != ownPID else { return }
+            self?.lastExternalApplication = application
         }
     }
 
@@ -324,27 +427,31 @@ final class PanelController: NSObject {
             return
         }
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
-            guard let self else { return }
-            targetApplication.activate(options: [])
-            self.waitForTargetActivation(targetApplication, attemptsRemaining: 20)
-            self.targetApplication = nil
+        targetApplication.activate(options: [])
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+            self?.sendPaste(to: targetApplication, attemptsRemaining: 20)
         }
     }
 
-    private func waitForTargetActivation(_ target: NSRunningApplication, attemptsRemaining: Int) {
-        if NSWorkspace.shared.frontmostApplication?.processIdentifier == target.processIdentifier {
-            let source = CGEventSource(stateID: .hidSystemState)
-            let keyDown = CGEvent(keyboardEventSource: source, virtualKey: UInt16(kVK_ANSI_V), keyDown: true)
-            let keyUp = CGEvent(keyboardEventSource: source, virtualKey: UInt16(kVK_ANSI_V), keyDown: false)
-            keyDown?.flags = .maskCommand
-            keyUp?.flags = .maskCommand
-            keyDown?.post(tap: .cghidEventTap)
-            keyUp?.post(tap: .cghidEventTap)
-        } else if attemptsRemaining > 0 {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
-                self?.waitForTargetActivation(target, attemptsRemaining: attemptsRemaining - 1)
+    private func sendPaste(to target: NSRunningApplication, attemptsRemaining: Int) {
+        guard target.isActive else {
+            if attemptsRemaining > 0 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+                    self?.sendPaste(to: target, attemptsRemaining: attemptsRemaining - 1)
+                }
             }
+            return
+        }
+
+        // Target the event to the restored app instead of broadcasting to whichever
+        // process happens to be frontmost while the panel's close animation completes.
+        if let source = CGEventSource(stateID: .hidSystemState),
+           let keyDown = CGEvent(keyboardEventSource: source, virtualKey: UInt16(kVK_ANSI_V), keyDown: true),
+           let keyUp = CGEvent(keyboardEventSource: source, virtualKey: UInt16(kVK_ANSI_V), keyDown: false) {
+            keyDown.flags = .maskCommand
+            keyUp.flags = .maskCommand
+            keyDown.postToPid(target.processIdentifier)
+            keyUp.postToPid(target.processIdentifier)
         }
     }
 
@@ -356,16 +463,24 @@ final class PanelController: NSObject {
         case .all:
             displayItems = allMatching
         case .text:
-            displayItems = allMatching.filter { !$0.isImage }
+            displayItems = allMatching.filter { !$0.isImage && !$0.isFile && !$0.isLink }
         case .images:
-            displayItems = store.displayed(searching: "").filter(\.isImage)
+            displayItems = allMatching.filter(\.hasImagePreview)
+        case .links:
+            displayItems = allMatching.filter(\.isLink)
+        case .files:
+            displayItems = allMatching.filter(\.isFile)
+        case .favorites:
+            displayItems = allMatching.filter(\.pinned)
         }
         tableView.reloadData()
         countLabel.stringValue = "\(displayItems.count) / \(store.count) 条"
         if store.count == 0 {
             emptyLabel.stringValue = "暂无剪贴板内容\n复制文字或图片后，会自动出现在这里"
         } else if displayItems.isEmpty {
-            emptyLabel.stringValue = contentFilter == .images ? "还没有图片记录" : "没有匹配的剪贴板内容"
+            emptyLabel.stringValue = searchField.stringValue.isEmpty
+                ? "暂无\(contentFilter.title)记录"
+                : "没有匹配的剪贴板内容"
         } else {
             emptyLabel.stringValue = ""
         }
@@ -380,9 +495,16 @@ final class PanelController: NSObject {
         copyToPasteboard(displayItems[row])
     }
 
-    @objc private func filterChanged(_ sender: NSSegmentedControl) {
-        contentFilter = ContentFilter(rawValue: sender.selectedSegment) ?? .all
+    @objc private func filterChanged(_ sender: NSButton) {
+        contentFilter = ContentFilter(rawValue: sender.tag) ?? .all
+        updateFilterButtonStyles()
         refresh()
+    }
+
+    private func updateFilterButtonStyles() {
+        for (filter, button) in filterButtons {
+            button.isSelectedFilter = filter == contentFilter
+        }
     }
 
     @objc private func clearAllClicked(_ sender: NSButton) {
@@ -438,6 +560,7 @@ extension PanelController: NSTableViewDelegate {
         let cell = (tableView.makeView(withIdentifier: identifier, owner: self) as? ItemCellView)
             ?? ItemCellView(frame: .zero)
         cell.identifier = identifier
+        cell.onTogglePin = { [weak self] id in self?.store.togglePin(id: id) }
         cell.configure(with: displayItems[row])
         return cell
     }
@@ -456,7 +579,7 @@ extension PanelController: NSMenuDelegate {
             return
         }
         let item = displayItems[row]
-        let pin = NSMenuItem(title: item.pinned ? "取消置顶" : "置顶",
+        let pin = NSMenuItem(title: item.pinned ? "取消收藏" : "添加收藏",
                              action: #selector(pinClicked(_:)), keyEquivalent: "")
         pin.target = self
         pin.representedObject = NSUUID(uuidString: item.id.uuidString)

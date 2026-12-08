@@ -1,12 +1,14 @@
 import AppKit
 import CryptoKit
 
-/// 一条剪贴板记录：文本或图片
+/// 一条剪贴板记录：文本、链接、图片或文件引用
 struct ClipboardItem {
     let id = UUID()
     let isImage: Bool
     let text: String?
     let imageData: Data?
+    let imageURL: URL?
+    let fileURLs: [URL]?
     let thumb: NSImage?
     let pixelWidth: Int
     let pixelHeight: Int
@@ -18,6 +20,8 @@ struct ClipboardItem {
         isImage = false
         self.text = text
         imageData = nil
+        imageURL = nil
+        fileURLs = nil
         thumb = nil
         pixelWidth = 0
         pixelHeight = 0
@@ -28,11 +32,58 @@ struct ClipboardItem {
         isImage = true
         text = nil
         self.imageData = imageData
+        imageURL = nil
+        fileURLs = nil
         thumb = ClipboardItem.makeThumbnail(from: imageData)
         let rep = NSBitmapImageRep(data: imageData)
         pixelWidth = rep?.pixelsWide ?? 0
         pixelHeight = rep?.pixelsHigh ?? 0
         fingerprint = ClipboardItem.fingerprint(imageData)
+    }
+
+    init(imageURL: URL) {
+        isImage = true
+        text = nil
+        imageData = nil
+        self.imageURL = imageURL
+        fileURLs = nil
+        thumb = nil
+        pixelWidth = 0
+        pixelHeight = 0
+        fingerprint = ClipboardItem.fingerprint(Data(imageURL.absoluteString.utf8))
+    }
+
+    init(fileURLs: [URL]) {
+        isImage = false
+        text = nil
+        imageData = nil
+        imageURL = nil
+        self.fileURLs = fileURLs
+        thumb = nil
+        pixelWidth = 0
+        pixelHeight = 0
+        fingerprint = ClipboardItem.fingerprint(Data(fileURLs.map(\.absoluteString).joined(separator: "\n").utf8))
+    }
+
+    var isFile: Bool { !(fileURLs?.isEmpty ?? true) }
+
+    var imagePreviewURL: URL? {
+        if let imageURL { return imageURL }
+        return fileURLs?.first { url in
+            ["png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff", "heic", "avif"]
+                .contains(url.pathExtension.lowercased())
+        }
+    }
+
+    var hasImagePreview: Bool { isImage || imagePreviewURL != nil }
+
+    var isLink: Bool {
+        guard !isImage, !isFile, let text,
+              let components = URLComponents(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let scheme = components.scheme?.lowercased(),
+              ["http", "https"].contains(scheme),
+              components.host != nil else { return false }
+        return true
     }
 
     static func fingerprint(_ data: Data) -> String {
@@ -100,6 +151,29 @@ final class ClipboardStore {
         }
     }
 
+    func add(imageURL: URL) {
+        let item = ClipboardItem(imageURL: imageURL)
+        if let index = items.firstIndex(where: { $0.isImage && $0.fingerprint == item.fingerprint }) {
+            touchExisting(at: index)
+        } else {
+            items.insert(item, at: 0)
+            evictIfNeeded()
+            notify()
+        }
+    }
+
+    func add(fileURLs: [URL]) {
+        guard !fileURLs.isEmpty else { return }
+        let item = ClipboardItem(fileURLs: fileURLs)
+        if let index = items.firstIndex(where: { $0.isFile && $0.fingerprint == item.fingerprint }) {
+            touchExisting(at: index)
+        } else {
+            items.insert(item, at: 0)
+            evictIfNeeded()
+            notify()
+        }
+    }
+
     /// 再次复制同一条内容时，把它挪到未置顶区顶部
     private func touchExisting(at index: Int) {
         if items[index].pinned {
@@ -149,7 +223,12 @@ final class ClipboardStore {
         if trimmed.isEmpty {
             filtered = items
         } else {
-            filtered = items.filter { !$0.isImage && $0.text?.localizedCaseInsensitiveContains(trimmed) == true }
+            filtered = items.filter { item in
+                if item.isImage { return false }
+                let textMatch = item.text?.localizedCaseInsensitiveContains(trimmed) == true
+                let fileMatch = item.fileURLs?.contains { $0.lastPathComponent.localizedCaseInsensitiveContains(trimmed) } == true
+                return textMatch || fileMatch
+            }
         }
         return filtered.enumerated()
             .sorted { a, b in

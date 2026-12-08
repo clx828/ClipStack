@@ -8,6 +8,8 @@ final class HistoryPersistence {
     struct PersistedItem: Codable {
         let isImage: Bool
         let text: String?
+        let imageURL: String?
+        let fileURLs: [String]?
         let fingerprint: String
         let pixelWidth: Int
         let pixelHeight: Int
@@ -39,10 +41,24 @@ final class HistoryPersistence {
         var items: [ClipboardItem] = []
         for persisted in file.items {
             if persisted.isImage {
+                if let address = persisted.imageURL, let url = URL(string: address) {
+                    var item = ClipboardItem(imageURL: url)
+                    item.date = persisted.date
+                    item.pinned = persisted.pinned
+                    items.append(item)
+                    continue
+                }
                 let url = imagesDir.appendingPathComponent(persisted.fingerprint + ".png")
                 guard let imageData = try? Data(contentsOf: url),
                       ClipboardItem.fingerprint(imageData) == persisted.fingerprint else { continue }
                 var item = ClipboardItem(imageData: imageData)
+                item.date = persisted.date
+                item.pinned = persisted.pinned
+                items.append(item)
+            } else if let fileURLs = persisted.fileURLs, !fileURLs.isEmpty {
+                let urls = fileURLs.compactMap(URL.init(string:))
+                guard !urls.isEmpty else { continue }
+                var item = ClipboardItem(fileURLs: urls)
                 item.date = persisted.date
                 item.pinned = persisted.pinned
                 items.append(item)
@@ -61,6 +77,8 @@ final class HistoryPersistence {
         let persisted = items.map { item in
             PersistedItem(isImage: item.isImage,
                           text: item.text,
+                          imageURL: item.imageURL?.absoluteString,
+                          fileURLs: item.fileURLs?.map(\.absoluteString),
                           fingerprint: item.fingerprint,
                           pixelWidth: item.pixelWidth,
                           pixelHeight: item.pixelHeight,
