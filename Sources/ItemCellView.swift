@@ -125,12 +125,23 @@ final class ItemCellView: NSView {
             thumbView.image = nil
             iconGlyph.isHidden = false
             thumbView.isHidden = true
-            let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .regular)
-            let symbol = item.isFile ? "doc" : (item.isLink ? "link" : "doc.plaintext")
-            let accessibilityDescription = item.isFile ? "文件" : (item.isLink ? "链接" : "文本")
-            iconGlyph.image = NSImage(systemSymbolName: symbol, accessibilityDescription: accessibilityDescription)?
-                .withSymbolConfiguration(config)
-            iconGlyph.contentTintColor = .secondaryLabelColor
+            if item.isFile, let url = item.fileURLs?.first {
+                // Let macOS choose the registered document icon (PDF, Office, text,
+                // Markdown, and other types) instead of repeating one generic glyph.
+                let fileIcon = NSWorkspace.shared.icon(forFile: url.path)
+                fileIcon.size = NSSize(width: 32, height: 32)
+                iconGlyph.image = fileIcon
+                iconGlyph.imageScaling = .scaleProportionallyUpOrDown
+                iconGlyph.contentTintColor = nil
+            } else {
+                let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .regular)
+                let symbol = item.isLink ? "link" : "doc.plaintext"
+                let accessibilityDescription = item.isLink ? "链接" : "文本"
+                iconGlyph.image = NSImage(systemSymbolName: symbol, accessibilityDescription: accessibilityDescription)?
+                    .withSymbolConfiguration(config)
+                iconGlyph.imageScaling = .scaleNone
+                iconGlyph.contentTintColor = .secondaryLabelColor
+            }
             let preview = item.isFile
                 ? (item.fileURLs ?? []).map(\.lastPathComponent).joined(separator: "、")
                 : (item.text ?? "")
