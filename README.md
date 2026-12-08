@@ -3,13 +3,21 @@
 [![macOS 13+](https://img.shields.io/badge/macOS-13%2B-111111?logo=apple)](https://github.com/clx828/ClipStack/releases/latest)
 [![Swift](https://img.shields.io/badge/Swift-AppKit-orange?logo=swift)](https://github.com/clx828/ClipStack)
 
-**ClipStack 是一款原生 macOS 剪贴板管理器（clipboard manager）**，帮助你搜索和重用剪贴板历史记录。它常驻菜单栏，支持文本、链接、图片和文件引用，提供分类筛选、收藏、图片预览，以及类似 Windows Win+V 的快捷面板。界面使用 Swift 与 AppKit 构建，无第三方运行时依赖。
+**ClipStack 是一款轻量原生 macOS 剪贴板管理器（clipboard manager）**，帮助你搜索和重用剪贴板历史记录。它常驻菜单栏，支持文本、链接、图片和文件引用，提供分类筛选、收藏、图片预览，以及类似 Windows Win+V 的快捷面板。应用使用 Swift 与 AppKit 构建，不捆绑 Electron、浏览器内核或第三方运行时。
 
-**ClipStack is a lightweight macOS clipboard history app** for finding and reusing copied text, links, images, and file references. Search your clipboard, filter by type, pin favorites, and paste a selection back into the app you were using.
+**ClipStack is a lightweight native macOS clipboard history app** for finding and reusing copied text, links, images, and file references. Built with Swift and AppKit, it avoids bundled browser runtimes and keeps the download small.
 
 ## 屏幕截图 · Screenshot
 
 ![ClipStack for macOS showing searchable clipboard history, category filters, image previews, and favorite controls](docs/images/clipstack-main.png)
+
+## 轻量化与资源占用 · Lightweight footprint
+
+- **安装包：约 689 KiB**（v1.3.3 DMG，705,453 bytes）；解压后的 **ClipStack.app：约 608 KiB**。版本更新后大小可能变化。
+- **原生低开销**：Swift + AppKit 菜单栏应用，不捆绑 Electron 或网页运行时。
+- **闲置 CPU 采样：0.0%**：用户提供的“活动监视器”截图中，ClipStack 显示 0.0% CPU、3 个线程。这是单次空闲时刻的读数，不代表所有使用场景；CPU 会随剪贴板活动变化。
+
+> 该截图未显示内存列，因此这里不宣称固定的 RAM 数值。要比较实际内存占用，请在“活动监视器 → 内存”中查看同一时段的数据。
 
 ## 功能特性 · Features
 
